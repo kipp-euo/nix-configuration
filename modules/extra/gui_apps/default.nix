@@ -6,6 +6,7 @@
     gnome-disk-utility
     gparted
     kdePackages.kolourpaint
+    kdePackages.kdenlive
     libreoffice
   ];
 }

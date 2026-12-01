@@ -61,10 +61,10 @@
     ../../modules/network/dns
     ../../modules/network/firewall
     ../../modules/network/network
-    # ../../modules/network/vpn
+    ../../modules/network/vpn
     ../../modules/network/wireshark
     ../../modules/network/yggdrasil
-    ../../modules/network/zapret
+    # ../../modules/network/zapret
   ];
   system.stateVersion = "26.05";
 }
