@@ -18,6 +18,7 @@
     ../../modules/core/timezone
     ../../modules/core/users
     ../../modules/core/firmware
+    ../../modules/core/user_dirs
 
     ../../modules/desktop/firefox
     ../../modules/desktop/foot
