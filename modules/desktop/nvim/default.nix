@@ -18,6 +18,10 @@
         nvim-web-devicons
         telescope-ui-select-nvim
         {
+          plugin = vim-easy-align;
+          config = builtins.readFile ./config/plugins/easy-align.lua;
+        }
+        {
           plugin = nvim-highlight-colors;
           config = "require('nvim-highlight-colors').setup({})";
         }

@@ -55,7 +55,7 @@
                 extraSpecialArgs = { inherit inputs vars colors; };
                 users.${vars.username} = {
                   programs.home-manager.enable = true;
-                  home.stateVersion = "26.05";
+                  home.stateVersion = "26.11";
                 };
               };
             }

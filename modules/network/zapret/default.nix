@@ -5,7 +5,7 @@
   ];
   services.zapret-discord-youtube = {
     enable = true;
-    configName = "general(ALT9)";
+    configName = "general (ALT9)";
     # configName = "general(ALT12)";
     # configName = "general (FAKE_TLS_AUTO_ALT3)";
 
