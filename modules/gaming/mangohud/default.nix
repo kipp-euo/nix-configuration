@@ -29,7 +29,7 @@
 
         toggle_logging = "Shift_L+F2";
         output_folder = "${vars.documents_dir}/Benchmarks";
-        benchmark_percentiles = "AVG,97,1,0.1";
+        benchmark_percentiles = "AVG,1,0.1";
 
         position = "bottom-left";
         horizontal_stretch = 0;
@@ -71,8 +71,6 @@
         vram = true;
 
         # память и диск
-        ram = true;
-        swap = true;
         procmem = true;
         io_read = true;
         io_write = true;

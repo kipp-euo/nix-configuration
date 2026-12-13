@@ -25,7 +25,7 @@ gpus:
     power_mizer_mode: PreferMaximumPerformance
     power_cap: 135.0
     mem_clock_offsets:
-      0: 1600
+      0: 1200
     nvidia_gpu_vf_curve:
       0:
         clockspeed_offset: 0
