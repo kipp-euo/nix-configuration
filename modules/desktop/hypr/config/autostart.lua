@@ -8,7 +8,6 @@ hl.on("hyprland.start", function ()
 	-- hl.exec_cmd("wl-paste --type image --watch cliphist store")
 	-- hl.exec_cmd("wl-clip-persist --clipboard regular")
 
-	hl.exec_cmd("hyprpaper")
 	hl.exec_cmd(fileManager .. " --daemon")
 
 	hl.exec_cmd(browser, { workspace = "1 silent" })
