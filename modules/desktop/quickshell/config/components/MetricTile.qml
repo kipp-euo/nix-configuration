@@ -4,6 +4,7 @@ import "../Palette.js" as Palette
 Rectangle {
 	id: root
 
+	property bool refreshEnabled: true
 	property string moduleId: ""
 	property string glyph: ""
 	property string valueText: ""
@@ -59,7 +60,7 @@ Rectangle {
 
 	MouseArea {
 		anchors.fill: parent
-		acceptedButtons: Qt.LeftButton | Qt.RightButton
+		acceptedButtons: root.refreshEnabled ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
 		cursorShape: Qt.PointingHandCursor
 
 		onClicked: mouse => {

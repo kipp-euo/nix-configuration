@@ -15,7 +15,23 @@ Column {
     property bool smartTimedOut: false
     property bool smartNeedsAuth: false
     property bool smartAuthAttempted: false
-    property int selectedFilesystem: -1
+    property bool showAllMounts: false
+    readonly property var groups: {
+        const groups = new Map()
+        for (const fs of filesystems) {
+            const key = fs.error ? filesystemKey(fs) : JSON.stringify([fs.source, fs.type, fs.totalBytes, fs.usedBytes, fs.availableBytes])
+            if (!groups.has(key)) groups.set(key, Object.assign({}, fs, { mounts: [] }))
+            groups.get(key).mounts.push(fs.mount)
+        }
+        return Array.from(groups.values())
+    }
+    readonly property var rows: showAllMounts ? filesystems : groups
+    property string selectedKey: ""
+    function filesystemKey(fs) { return JSON.stringify([fs.mount, fs.source]) }
+    readonly property int selectedFilesystem: rows.findIndex(fs => filesystemKey(fs) === selectedKey)
+    onFilesystemsChanged: {
+        if (!filesystems.some(fs => filesystemKey(fs) === selectedKey)) selectedKey = ""
+    }
     readonly property alias ioViewport: ioFlick
     readonly property alias filesystemViewport: fsFlick
     readonly property alias ioRepeater: ioRows
@@ -32,7 +48,7 @@ Column {
     function rate(n) { return n === null || n === undefined || !Number.isFinite(Number(n)) ? "N/A" : (Number(n) / 1048576).toFixed(2) }
     function widths(weights) {
         const total = weights.reduce((a, b) => a + b, 0)
-        return weights.map(w => Math.max(0, root.width - 2) * w / total)
+        return weights.map(w => Math.max(total, root.width - 2) * w / total)
     }
     readonly property var ioWidths: widths([80, 62, 62, 55, 55, 48, 52, 58])
     readonly property var fsWidths: widths([155, 50, 76, 76, 76, 55])
@@ -61,7 +77,7 @@ Column {
     Flickable {
         id: ioFlick
         width: root.width; height: ioColumn.implicitHeight
-        contentWidth: width; contentHeight: height; clip: true
+        contentWidth: Math.max(width, root.ioWidths.reduce((a, b) => a + b, 0)); contentHeight: height; clip: true
         flickableDirection: Flickable.HorizontalFlick; boundsBehavior: Flickable.StopAtBounds
         ScrollBar.horizontal: ScrollBar { policy: ioFlick.contentWidth > ioFlick.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
         Column {
@@ -85,8 +101,14 @@ Column {
 
     Row {
         width: root.width; spacing: 8
-        SectionHeader { text: "LOCAL FILESYSTEMS · CAPACITY"; anchors.verticalCenter: parent.verticalCenter; width: Math.max(0, parent.width - refreshButton.width - parent.spacing); elide: Text.ElideRight }
-        ActionButton { id: refreshButton; label: filesystemProcess.running ? "READING…" : "REFRESH FILESYSTEMS"; onClicked: root.scan() }
+        SectionHeader { text: "FILESYSTEMS"; anchors.verticalCenter: parent.verticalCenter; width: Math.max(0, parent.width - refreshButton.width - parent.spacing - (mountToggle.visible ? mountToggle.width + parent.spacing : 0)); elide: Text.ElideRight }
+        ActionButton {
+            id: mountToggle
+            visible: root.groups.length < root.filesystems.length
+            label: root.showAllMounts ? "GROUP BY DEVICE" : "ALL MOUNTS (" + root.filesystems.length + ")"
+            onClicked: { root.selectedKey = ""; root.showAllMounts = !root.showAllMounts }
+        }
+        ActionButton { id: refreshButton; label: filesystemProcess.running ? "READING…" : "REFRESH"; onClicked: root.scan() }
     }
     Text { visible: root.filesystemError !== ""; width: parent.width; wrapMode: Text.Wrap; text: root.filesystemError; font.pixelSize: 10; color: Palette.darkGray }
     Text { visible: !filesystemProcess.running && root.filesystems.length === 0 && root.filesystemError === ""; text: "No mounted local /dev filesystems detected."; font.pixelSize: 10; color: Palette.darkGray }
@@ -94,7 +116,7 @@ Column {
         id: fsFlick
         visible: root.filesystems.length > 0
         width: root.width; height: fsColumn.implicitHeight
-        contentWidth: width; contentHeight: height; clip: true
+        contentWidth: Math.max(width, root.fsWidths.reduce((a, b) => a + b, 0)); contentHeight: height; clip: true
         flickableDirection: Flickable.HorizontalFlick; boundsBehavior: Flickable.StopAtBounds
         ScrollBar.horizontal: ScrollBar { policy: fsFlick.contentWidth > fsFlick.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
         Column {
@@ -102,27 +124,27 @@ Column {
             DiskTableRow { columnWidths: root.fsWidths; cells: ["MOUNT", "FS", "USED GiB", "AVAIL GiB", "TOTAL GiB", "USED %"]; header: true }
             Repeater {
                 id: fsRows
-                model: root.filesystems
+                model: root.rows
                 delegate: DiskTableRow {
                     required property var modelData
                     required property int index
                     columnWidths: root.fsWidths; compactFirst: true; actionIndex: 0
                     selected: root.selectedFilesystem === index
-                    cells: [modelData.mount || "N/A", modelData.type || "N/A", root.gib(modelData.usedBytes), root.gib(modelData.availableBytes), root.gib(modelData.totalBytes), modelData.totalBytes > 0 && modelData.usedBytes !== undefined ? root.number(100 * modelData.usedBytes / modelData.totalBytes, 1) : "N/A"]
-                    onAction: root.selectedFilesystem = root.selectedFilesystem === index ? -1 : index
+                    cells: [modelData.mount + (modelData.mounts?.length > 1 ? "  +" + (modelData.mounts.length - 1) : ""), modelData.type || "N/A", root.gib(modelData.usedBytes), root.gib(modelData.availableBytes), root.gib(modelData.totalBytes), modelData.totalBytes > 0 && modelData.usedBytes !== undefined ? root.number(100 * modelData.usedBytes / modelData.totalBytes, 1) : "N/A"]
+                    onAction: root.selectedKey = root.selectedFilesystem === index ? "" : root.filesystemKey(modelData)
                 }
             }
         }
     }
     Column {
         width: root.width; spacing: 4
-        visible: root.selectedFilesystem >= 0 && root.selectedFilesystem < root.filesystems.length
-        readonly property var fs: visible ? root.filesystems[root.selectedFilesystem] : ({})
-        ValueRow { label: "MOUNT"; value: parent.fs.mount || "N/A" }
+        visible: root.selectedFilesystem >= 0 && root.selectedFilesystem < root.rows.length
+        readonly property var fs: visible ? root.rows[root.selectedFilesystem] : ({})
+        ValueRow { label: "MOUNTS"; value: parent.fs.mounts ? parent.fs.mounts.join("\n") : parent.fs.mount || "N/A" }
         ValueRow { label: "SOURCE"; value: parent.fs.source || "N/A" }
         ValueRow { label: "PHYSICAL"; value: root.mapping(parent.fs) }
     }
-    Text { visible: root.filesystems.length > 0 && root.selectedFilesystem < 0; text: "Select a mount for its full path and device details."; width: parent.width; wrapMode: Text.Wrap; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; color: Palette.black }
+    Text { visible: root.filesystems.length > 0 && root.selectedFilesystem < 0; text: "Select a row in the MOUNT column to see paths and device details."; width: parent.width; wrapMode: Text.Wrap; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; color: Palette.black }
     Repeater {
         model: root.filesystems.filter(fs => !!fs.error)
         delegate: Text {

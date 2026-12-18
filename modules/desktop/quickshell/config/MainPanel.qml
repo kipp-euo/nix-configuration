@@ -18,7 +18,7 @@ Item {
 	property var activeToplevel: Hyprland.activeToplevel
 	property var audioMeter
 	property bool audioMeterHeld: false
-	property var batteryHistory: []
+	property var batteryHistory: null
 	property var clockTime: new Date()
 	property var inspectedToplevel: null
 	property int moduleSpacing: 5
@@ -30,7 +30,8 @@ Item {
 	property int sideWidth: Math.max(0, Math.floor((width - workspaceZone.width) / 2 - moduleSpacing))
 	property var telemetry
 	readonly property var trayItems: SystemTray.items.values.filter(item => item.status !== Status.Passive)
-	readonly property int trayWidth: trayItems.length ? 12 + trayItems.length * 26 + Math.max(0, trayItems.length - 1) * 4 : 0
+	property QtObject trayState
+    readonly property int trayWidth: trayItems.length ? 2 + trayItems.length * 30 : 0
 	property var worldClock
 	property bool worldClockHeld: false
 
@@ -166,7 +167,13 @@ Item {
 	function totalNetworkTx() {
 		return completeTotal(telemetry.snapshot.networks, "txBytesPerSecond");
 	}
-	function updateInspector() {
+    Connections {
+        target: root.telemetry
+        function onCollectorStarted() {
+            if (root.activePopup === "window") root.updateInspector()
+        }
+    }
+    function updateInspector() {
 		if (activePopup !== "window" || !inspectedToplevel) {
 			telemetry.clearInspector(inspectorSlot());
 			return;
@@ -373,7 +380,7 @@ Item {
 
 			Row {
 				anchors.centerIn: parent
-				spacing: 4
+				spacing: 0
 
 				Repeater {
 					id: trayRepeater
@@ -383,9 +390,7 @@ Item {
 					delegate: TrayIcon {
 						required property var modelData
 
-						// display() expects Quickshell's PanelWindow wrapper,
-						// not the underlying Qt Window.window.
-						hostWindow: root.panelWindow
+						trayState: root.trayState
 						trayItem: modelData
 					}
 				}
@@ -401,7 +406,7 @@ Item {
 			valueText: root.audioPercent(Pipewire.defaultAudioSink) + "  " + root.microphoneVolume()
 
 			onActivated: (id, source) => root.togglePopup(id, source)
-			onRefreshRequested: id => root.forceRefresh(id)
+			refreshEnabled: false
 		}
 		MetricTile {
 			id: batteryTile
@@ -422,9 +427,18 @@ Item {
 
 			border.color: Palette.black
 			border.width: 1
-			color: Palette.white
+			color: layoutMouse.pressed ? Palette.lightViolet : layoutMouse.containsMouse ? Palette.lightGray : Palette.white
 			height: 30
 			width: root.telemetry.snapshot.keyboardLayout === "RU" || root.telemetry.snapshot.keyboardLayout === "EN" ? 42 : Math.max(42, Math.min(120, languageText.implicitWidth + 14))
+
+            MouseArea {
+                id: layoutMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.telemetry.switchKeyboardLayout()
+            }
 
 			Image {
 				id: keyboardFlag
@@ -460,7 +474,7 @@ Item {
 			valueText: root.formatTopbarClock(root.clockTime)
 
 			onActivated: (id, source) => root.togglePopup(id, source)
-			onRefreshRequested: id => root.forceRefresh(id)
+			refreshEnabled: false
 		}
 		Rectangle {
 			id: powerTile
@@ -492,16 +506,10 @@ Item {
 				}
 			}
 			MouseArea {
-				acceptedButtons: Qt.LeftButton | Qt.RightButton
-				anchors.fill: parent
-				cursorShape: Qt.PointingHandCursor
-
-				onClicked: mouse => {
-					if (mouse.button === Qt.LeftButton)
-						root.togglePopup("power", powerTile);
-					else if (mouse.button === Qt.RightButton)
-						root.forceRefresh("power");
-				}
+				acceptedButtons: Qt.LeftButton
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.togglePopup("power", powerTile)
 			}
 		}
 	}
@@ -518,8 +526,9 @@ Item {
 		anchors.top: true
 		color: "transparent"
 		exclusionMode: ExclusionMode.Ignore
-		implicitHeight: Math.min(Math.max(1, Math.floor((root.screen ? root.screen.height : 1080) * 2 / 3) - (12 + root.height + root.popupGap)), Math.max(1, popupPanel.preferredHeight))
-		implicitWidth: Math.min(root.activePopup === "power" ? 420 : (root.activePopup === "audio" || root.activePopup === "battery") ? 540 : 620, Math.max(1, root.width - 16))
+        readonly property real maxPanelHeight: Math.max(1, Math.floor((root.screen ? root.screen.height : 1080) * 2 / 3) - (12 + root.height + root.popupGap))
+        implicitHeight: Math.min(maxPanelHeight, Math.max(1, popupPanel.preferredHeight))
+		implicitWidth: Math.min(root.activePopup === "power" ? 360 : ["cpu", "disk", "window"].includes(root.activePopup) ? 740 : (root.activePopup === "audio" || root.activePopup === "battery") ? 540 : 620, Math.max(1, root.width - 16))
 		margins.left: 12 + Math.max(0, Math.min(root.width - width, root.popupAnchorX - width / 2))
 		margins.top: 12 + root.height + root.popupGap
 		screen: root.screen
@@ -527,6 +536,7 @@ Item {
 
 		PopupPanel {
 			id: popupPanel
+            heightLimit: popupWindow.maxPanelHeight
 
 			activeWindow: root.inspectedToplevel
 			anchors.fill: parent

@@ -5,6 +5,7 @@ import "../components"
 
 Column {
     id: root
+    property real availableHeight: 600
     property var service
     property string query: ""
     property var resultIds: []
@@ -30,7 +31,6 @@ Column {
     spacing: 8
     function shift(n) { return n === 0 ? "same day" : (n > 0 ? "+" : "") + n + (Math.abs(n) === 1 ? " day" : " days") }
     function delta(n) { const sign = n >= 0 ? "+" : "-"; const mins = Math.floor(Math.abs(n) / 60); return sign + Math.floor(mins / 60) + "h " + (mins % 60) + "m vs local" }
-    SectionHeader { text: "WORLD CLOCK EXPLORER" }
     Text { text: root.service ? "Reference: " + root.service.data.reference + " · Local: " + root.service.data.localZone + " UTC" + root.service.data.localOffset : "World clock unavailable"; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 11; color: Palette.black }
     Text { visible: !!root.service && root.service.data.error !== ""; text: "Could not save clock settings: " + (root.service ? root.service.data.error : ""); width: parent.width; wrapMode: Text.Wrap; color: Palette.darkGray; font.pixelSize: 10 }
     TextField {
@@ -50,16 +50,18 @@ Column {
         }
         Text { text: !root.service || root.service.status === "unavailable" ? "World clock service unavailable" : root.service.status !== "ready" ? "Loading time zones…" : root.resultIds.length + " zones"; font.pixelSize: 10; color: Palette.darkGray; anchors.verticalCenter: parent.verticalCenter }
     }
-    SectionHeader { visible: root.service && root.service.data.favorites.length > 0; text: "FAVORITES" }
+    SectionHeader { visible: !root.query && root.service && root.service.data.favorites.length > 0; text: "FAVORITES" }
     Flow {
+        visible: !root.query && root.service && root.service.data.favorites.length > 0
         width: parent.width; spacing: 5
         Repeater {
             model: root.service ? root.service.data.favorites : []
             ActionButton { required property string modelData; label: modelData; onClicked: root.service.send("select", modelData) }
         }
     }
-    SectionHeader { visible: root.service && root.service.data.recent.length > 0; text: "RECENT" }
+    SectionHeader { visible: !root.query && root.service && root.service.data.recent.length > 0; text: "RECENT" }
     Flow {
+        visible: !root.query && root.service && root.service.data.recent.length > 0
         width: parent.width; spacing: 5
         Repeater {
             model: root.service ? root.service.data.recent : []
@@ -68,7 +70,16 @@ Column {
     }
     ListView {
         id: resultList
-        width: parent.width; height: root.resultIds.length ? 350 : 0; visible: root.resultIds.length > 0; clip: true
+        width: parent.width
+        height: Math.max(140, root.availableHeight - y)
+        clip: true
+        Text {
+            anchors.centerIn: parent
+            visible: root.resultIds.length === 0 && root.service && root.service.status === "ready"
+            text: "No time zones match your search."
+            color: Palette.indigo
+            font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 12
+        }
         model: root.resultIds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         delegate: Rectangle {

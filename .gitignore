@@ -2,3 +2,6 @@ assets/fastfetchLogos
 assets/wallpapers
 lock_backups/*
 hosts/*/hardware-configuration.nix
+
+__pycache__/
+*.py[cod]

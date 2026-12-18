@@ -19,7 +19,7 @@ Column {
 	readonly property var referenceZone: worldClock ? worldClock.zone(worldClock.data.reference) : null
 	property var monthNames: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-	spacing: 14
+	spacing: 8
 
 	function makeDate(year, monthIndex, day, hour) {
 		const date = new Date(0)
@@ -215,16 +215,18 @@ Column {
 		width: parent.width
 		spacing: 10
 		Text {
-			text: "CALENDAR"
+			id: monthTitle
+            text: root.monthNames[root.viewMonth - 1].toUpperCase() + " " + root.viewYear
 			font.family: "JetBrainsMono Nerd Font"
 			font.pixelSize: 11
 			font.weight: Font.DemiBold
 			color: Palette.midViolet
 			anchors.verticalCenter: parent.verticalCenter
 		}
-		Item { width: 1; height: 1 }
+		Item { width: Math.max(0, parent.width - monthTitle.width - todayButton.width - parent.spacing * 2); height: 1 }
 		ActionButton {
-			label: "TODAY"
+			id: todayButton
+            label: "TODAY"
 			onClicked: {
 				const now = new Date()
 				root.cancelAnyEdit()
@@ -241,7 +243,7 @@ Column {
 		spacing: 7
 
 		Column {
-            width: Math.max(0, (parent.width - 17) / 3)
+            width: Math.max(0, (parent.width - 2 * parent.spacing) / 3)
             spacing: 3
             Text { text: "YEAR"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; color: Palette.black }
 		TextField {
@@ -272,7 +274,7 @@ Column {
         }
 
 		Column {
-            width: Math.max(0, (parent.width - 17) / 3)
+            width: Math.max(0, (parent.width - 2 * parent.spacing) / 3)
             spacing: 3
             Text { text: "MONTH"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; color: Palette.black }
 		TextField {
@@ -303,7 +305,7 @@ Column {
         }
 
 		Column {
-            width: Math.max(0, (parent.width - 17) / 3)
+            width: Math.max(0, (parent.width - 2 * parent.spacing) / 3)
             spacing: 3
             Text { text: "DAY"; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; color: Palette.black }
 		TextField {
@@ -336,7 +338,7 @@ Column {
 
 	Grid {
         anchors.horizontalCenter: parent.horizontalCenter
-		width: Math.min(parent.width, 490)
+		width: parent.width
 		columns: 7
 		spacing: 4
 		Repeater {
@@ -356,7 +358,7 @@ Column {
 
 	Grid {
         anchors.horizontalCenter: parent.horizontalCenter
-		width: Math.min(parent.width, 490)
+		width: parent.width
 		columns: 7
 		spacing: 4
 		Repeater {
@@ -365,7 +367,7 @@ Column {
 				const offset = (first.getDay() + 6) % 7
 				const count = root.daysInMonth(root.viewYear, root.viewMonth)
 				const values = []
-				for (let i = 0; i < 42; i++) values.push(i - offset + 1)
+				for (let i = 0; i < Math.ceil((offset + count) / 7) * 7; i++) values.push(i - offset + 1)
 				return values
 			}
 			delegate: Rectangle {
@@ -374,7 +376,7 @@ Column {
 				property bool selected: inMonth && modelData === root.viewDay
                 property bool today: inMonth && modelData === root.currentTime.getDate() && root.viewMonth === root.currentTime.getMonth() + 1 && root.viewYear === root.currentTime.getFullYear()
 				width: (parent.width - 24) / 7
-				height: 30
+				height: 28
 				color: selected ? Palette.violet : Palette.white
 				border.width: selected || today ? 1 : 0
 				border.color: today && !selected ? Palette.violet : Palette.black
@@ -409,18 +411,19 @@ Column {
         SectionHeader { text: "FAVORITE TIME ZONES" }
         Flow {
             id: favoriteFlow
+            readonly property int columns: width >= 560 ? 3 : width >= 360 ? 2 : 1
             width: parent.width; spacing: 8
             Repeater {
                 model: root.worldClock ? root.worldClock.data.favorites : []
                 delegate: Rectangle {
                     required property string modelData
                     property var entry: root.worldClock.zone(modelData)
-                    width: Math.max(1, (favoriteFlow.width - 8) / 2); height: 54
+                    width: Math.max(1, (favoriteFlow.width + favoriteFlow.spacing) / favoriteFlow.columns - favoriteFlow.spacing); height: 54
                     color: Palette.white; border.color: Palette.gray
                     Column {
                         anchors.fill: parent; anchors.margins: 5; spacing: 1
                         Text { width: parent.width; elide: Text.ElideRight; text: entry ? entry.label : modelData; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; font.bold: true; color: Palette.black }
-                        Text { width: parent.width; elide: Text.ElideRight; text: entry ? entry.time24 + " · " + entry.date : ""; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; color: Palette.black }
+                        Text { width: parent.width; elide: Text.ElideRight; text: entry ? entry.time24 + " · " + entry.date.slice(4) : ""; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 11; color: Palette.black }
                         Text { text: entry ? (entry.dayShift === 0 ? "same day" : (entry.dayShift > 0 ? "+" : "") + entry.dayShift + (Math.abs(entry.dayShift) === 1 ? " day" : " days")) : ""; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10; color: Palette.black }
                     }
                 }

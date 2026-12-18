@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import Quickshell
 import "../Palette.js" as Palette
 
@@ -6,7 +7,7 @@ Item {
 	id: root
 
 	readonly property bool fallbackShown: fallback.visible
-	property var hostWindow
+	property QtObject trayState
 	readonly property bool iconReady: icon.status === Image.Ready
 	// The icon provider substitutes a magenta checkerboard but reports Ready
 	// for unknown theme names. Preserve pixmaps and explicit IconThemePath;
@@ -48,7 +49,35 @@ Item {
 		return "";
 	}
 	property var menuStack: []
-	readonly property string tooltipText: trayItem ? ((trayItem.tooltipTitle || trayItem.title || trayItem.id || "") + (trayItem.tooltipDescription ? "\n" + trayItem.tooltipDescription : "")) : ""
+    readonly property string face: "JetBrainsMono Nerd Font"
+    readonly property string tipTitle: trayItem ? String(trayItem.tooltipTitle || trayItem.title || trayItem.id || "").trim() : ""
+    readonly property string tipBody: trayItem ? String(trayItem.tooltipDescription || "").trim() : ""
+    readonly property string tooltipText: [tipTitle, tipBody].filter(Boolean).join("\n")
+    readonly property var entries: menuOpener.children ? menuOpener.children.values : []
+    readonly property bool hasMarks: entries.some(e => !e.isSeparator && (e.icon || e.buttonType !== QsMenuButtonType.None))
+    readonly property int leading: hasMarks ? 36 : 10
+    function trailing(entry) { return entry.hasChildren ? 24 : 10 }
+    readonly property bool nested: menuStack.length > 1
+    readonly property string submenuName: nested ? labelFor(menuStack[menuStack.length - 1]) : ""
+    function labelFor(entry) {
+        // DBusMenu uses underscore mnemonics. Qt apps can also send ampersands.
+        return String(entry?.text || "").replace(/(^|\s)[_&](?=[^_&\s])/g, "$1")
+            .replace(/&&/g, "&").replace(/__/g, "_").trim()
+    }
+    FontMetrics {
+        id: metrics
+        font.family: root.face
+        font.pixelSize: 13
+    }
+    readonly property int menuWidth: {
+        let width = nested ? metrics.advanceWidth("←  " + (submenuName || "Back")) + 30 : 0
+        for (const entry of entries) {
+            if (!entry.isSeparator)
+                width = Math.max(width, metrics.advanceWidth(labelFor(entry)) + leading + trailing(entry) + 12)
+        }
+        return Math.ceil(Math.min(420, Math.max(96, width)))
+    }
+    onMenuStackChanged: menuScroll.contentY = 0
 	readonly property bool tooltipVisible: tooltip.visible
 	property var trayItem
 
@@ -86,12 +115,23 @@ Item {
 			trayMenu.visible = false;
 			return;
 		}
-		root.menuStack = [root.trayItem.menu];
+		if (root.trayState) {
+            const previous = root.trayState.openMenu
+            if (previous && previous !== trayMenu) previous.visible = false
+            root.trayState.openMenu = trayMenu
+        }
+        root.menuStack = [root.trayItem.menu];
 		trayMenu.visible = true;
 	}
 
-	height: 26
-	width: 26
+	height: 28
+    width: 30
+
+    Rectangle {
+        anchors.fill: parent
+        color: trayMenu.visible || pointer.pressed ? Palette.lightViolet : pointer.containsMouse ? Palette.lightGray : "transparent"
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; visible: trayMenu.visible; color: Palette.violet }
+    }
 
 	Image {
 		id: icon
@@ -99,7 +139,7 @@ Item {
 		anchors.centerIn: parent
 		fillMode: Image.PreserveAspectFit
 		height: 20
-		smooth: false
+		smooth: true
 		source: root.iconSource
 		sourceSize.height: 20
 		sourceSize.width: 20
@@ -118,44 +158,47 @@ Item {
 	Timer {
 		id: hoverDelay
 
-		interval: 500
+		interval: 350
 
-		onTriggered: tooltip.visible = pointer.containsMouse && root.tooltipText.length > 0
+		onTriggered: tooltip.visible = !trayMenu.visible && pointer.containsMouse && root.tooltipText.length > 0
 	}
-	PopupWindow {
-		id: tooltip
+    PopupWindow {
+        id: tooltip
+        anchor.edges: Edges.Bottom | Edges.Right
+        anchor.gravity: Edges.Bottom | Edges.Left
+        anchor.item: root
+        anchor.margins.bottom: 10
+        color: "transparent"
+        grabFocus: false
+        implicitWidth: Math.min(360, Math.max(92, Math.ceil(Math.max(tipName.implicitWidth, description.implicitWidth)) + 26))
+        implicitHeight: Math.ceil(tipColumn.implicitHeight) + 18
+        visible: false
+        mask: Region {}
 
-		anchor.edges: Edges.Bottom | Edges.Left
-		anchor.gravity: Edges.Bottom | Edges.Right
-		anchor.item: root
-		color: "transparent"
-		grabFocus: false
-		implicitHeight: Math.ceil(tooltipLabel.implicitHeight) + 12
-		implicitWidth: Math.min(320, Math.ceil(tooltipLabel.implicitWidth) + 16)
-		visible: false
-
-		mask: Region {
-		}
-
-		Rectangle {
-			anchors.fill: parent
-			border.color: Palette.black
-			border.width: 1
-			color: Palette.white
-
-			Text {
-				id: tooltipLabel
-
-				anchors.fill: parent
-				anchors.margins: 8
-				color: Palette.black
-				elide: Text.ElideRight
-				font.family: "JetBrainsMono Nerd Font"
-				font.pixelSize: 11
-				text: root.tooltipText
-			}
-		}
-	}
+        Rectangle {
+            anchors.fill: parent
+            border.color: Palette.black; border.width: 1
+            color: Palette.white
+            Column {
+                id: tipColumn
+                x: 13; y: 9; width: parent.width - 26; spacing: 4
+                Text {
+                    id: tipName
+                    width: parent.width; visible: text.length > 0
+                    font.family: root.face; font.pixelSize: 13; font.weight: Font.DemiBold
+                    color: Palette.black; textFormat: Text.PlainText
+                    text: root.tipTitle; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                }
+                Text {
+                    id: description
+                    width: parent.width; visible: text.length > 0 && text !== root.tipTitle
+                    font.family: root.face; font.pixelSize: 12
+                    color: Palette.indigo; textFormat: Text.PlainText
+                    text: root.tipBody; wrapMode: Text.Wrap; maximumLineCount: 6; elide: Text.ElideRight
+                }
+            }
+        }
+    }
 	MouseArea {
 		id: pointer
 
@@ -184,133 +227,144 @@ Item {
 
 		menu: trayMenu.visible && root.menuStack.length ? root.menuStack[root.menuStack.length - 1] : null
 	}
-	PopupWindow {
-		id: trayMenu
+    PopupWindow {
+        id: trayMenu
+        anchor.edges: Edges.Bottom | Edges.Right
+        anchor.gravity: Edges.Bottom | Edges.Left
+        anchor.item: root
+        anchor.margins.bottom: 10
+        color: "transparent"
+        implicitHeight: Math.min(480, Math.max(32, menuColumn.implicitHeight) + back.height + 12)
+        implicitWidth: root.menuWidth + (menuColumn.implicitHeight + back.height + 12 > 480 ? 6 : 0)
+        visible: false
+        onVisibleChanged: {
+            if (visible) {
+                tooltip.visible = false
+            } else {
+                if (root.trayState && root.trayState.openMenu === trayMenu)
+                    root.trayState.openMenu = null
+                root.menuStack = []
+            }
+        }
 
-		anchor.edges: Edges.Bottom | Edges.Left
-		anchor.gravity: Edges.Bottom | Edges.Right
-		anchor.item: root
-		color: "transparent"
-		implicitHeight: Math.min(450, menuColumn.implicitHeight + 10)
-		implicitWidth: 240
-		visible: false
+        Rectangle {
+            id: menuSurface
+            anchors.fill: parent
+            border.color: Palette.black; border.width: 1
+            color: Palette.white
 
-		Rectangle {
-			anchors.fill: parent
-			border.color: Palette.black
-			border.width: 1
-			color: Palette.white
+            Rectangle {
+                id: back
+                anchors { top: parent.top; left: parent.left; right: parent.right; margins: 1 }
+                height: root.nested ? 36 : 0
+                visible: root.nested
+                color: backMouse.containsMouse ? Palette.lightViolet : Palette.lightGray
+                Text {
+                    anchors { left: parent.left; right: parent.right; margins: 13; verticalCenter: parent.verticalCenter }
+                    font.family: root.face; font.pixelSize: 13; font.weight: Font.DemiBold
+                    color: Palette.black; textFormat: Text.PlainText; elide: Text.ElideRight
+                    text: "←  " + (root.submenuName || "Back")
+                }
+                MouseArea {
+                    id: backMouse
+                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: root.menuStack = root.menuStack.slice(0, -1)
+                }
+            }
 
-			Flickable {
-				anchors.fill: parent
-				anchors.margins: 5
-				clip: true
-				contentHeight: menuColumn.implicitHeight
-
-				Column {
-					id: menuColumn
-
-					width: parent.width
-
-					Rectangle {
-						color: backMouse.containsMouse ? Palette.lightViolet : Palette.white
-						height: 26
-						visible: root.menuStack.length > 1
-						width: parent.width
-
-						Text {
-							anchors.verticalCenter: parent.verticalCenter
-							color: Palette.black
-							font.family: "JetBrainsMono Nerd Font"
-							font.pixelSize: 11
-							text: "‹  Back"
-							x: 7
-						}
-						MouseArea {
-							id: backMouse
-
-							anchors.fill: parent
-							hoverEnabled: true
-
-							onClicked: root.menuStack = root.menuStack.slice(0, -1)
-						}
-					}
-					Repeater {
-						model: menuOpener.children
-
-						delegate: Rectangle {
-							readonly property var entry: modelData
-							required property var modelData
-
-							color: hover.containsMouse && entry.enabled && !entry.isSeparator ? Palette.lightViolet : Palette.white
-							height: entry.isSeparator ? 8 : 27
-							width: menuColumn.width
-
-							Rectangle {
-								anchors.centerIn: parent
-								color: Palette.darkGray
-								height: 1
-								visible: parent.entry.isSeparator
-								width: parent.width - 12
-							}
-							Text {
-								anchors.verticalCenter: parent.verticalCenter
-								color: Palette.black
-								font.pixelSize: 11
-								text: parent.entry.buttonType === QsMenuButtonType.None ? "" : (parent.entry.checkState === Qt.Checked ? (parent.entry.buttonType === QsMenuButtonType.RadioButton ? "●" : "✓") : (parent.entry.buttonType === QsMenuButtonType.RadioButton ? "○" : "□"))
-								visible: !parent.entry.isSeparator
-								x: 5
-							}
-							Image {
-								anchors.verticalCenter: parent.verticalCenter
-								height: 16
-								source: parent.entry.icon
-								sourceSize.height: 16
-								sourceSize.width: 16
-								visible: !parent.entry.isSeparator && source.toString().length > 0
-								width: 16
-								x: 22
-							}
-							Text {
-								anchors.verticalCenter: parent.verticalCenter
-								color: parent.entry.enabled ? Palette.black : Palette.darkGray
-								elide: Text.ElideRight
-								font.family: "JetBrainsMono Nerd Font"
-								font.pixelSize: 11
-								text: parent.entry.text.replace(/&/g, "")
-								visible: !parent.entry.isSeparator
-								width: parent.width - 62
-								x: 42
-							}
-							Text {
-								anchors.right: parent.right
-								anchors.rightMargin: 5
-								anchors.verticalCenter: parent.verticalCenter
-								color: Palette.black
-								font.pixelSize: 13
-								text: "›"
-								visible: parent.entry.hasChildren
-							}
-							MouseArea {
-								id: hover
-
-								anchors.fill: parent
-								enabled: parent.entry.enabled && !parent.entry.isSeparator
-								hoverEnabled: true
-
-								onClicked: {
-									if (parent.entry.hasChildren)
-										root.menuStack = root.menuStack.concat([parent.entry]);
-									else {
-										parent.entry.triggered();
-										trayMenu.visible = false;
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-	}
+            Flickable {
+                id: menuScroll
+                anchors { top: back.bottom; topMargin: 5; bottom: parent.bottom; bottomMargin: 6
+                    left: parent.left; right: parent.right; leftMargin: 6; rightMargin: 6 }
+                clip: true
+                contentWidth: width
+                contentHeight: menuColumn.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                flickableDirection: Flickable.VerticalFlick
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                Column {
+                    id: menuColumn
+                    width: root.menuWidth - 12
+                    Repeater {
+                        model: menuOpener.children
+                        delegate: Rectangle {
+                            id: row
+                            required property var modelData
+                            readonly property var entry: modelData
+                            readonly property bool separator: entry.isSeparator
+                            readonly property bool toggle: entry.buttonType !== QsMenuButtonType.None
+                            readonly property bool radio: entry.buttonType === QsMenuButtonType.RadioButton
+                            readonly property bool checked: entry.checkState === Qt.Checked
+                            readonly property bool active: pointerArea.containsMouse && pointerArea.enabled
+                            visible: separator || label.text.length > 0 || toggle || !!entry.icon || entry.hasChildren
+                            width: menuColumn.width
+                            height: separator ? 9 : Math.max(32, label.implicitHeight + 12)
+                            color: pointerArea.pressed ? Palette.violet : active ? Palette.lightViolet : Palette.white
+                            Rectangle {
+                                anchors.centerIn: parent
+                                visible: row.separator
+                                width: parent.width - 18; height: 1; color: Palette.gray
+                            }
+                            Rectangle {
+                                x: 11; anchors.verticalCenter: parent.verticalCenter
+                                visible: !row.separator && row.toggle
+                                width: 14; height: 14; radius: row.radio ? 7 : 2
+                                border.width: 1; border.color: row.checked ? Palette.violet : Palette.darkGray
+                                color: row.checked && !row.radio ? border.color : Palette.white
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: row.checked && !row.radio
+                                    text: "✓"; color: Palette.white
+                                    font.family: root.face; font.pixelSize: 12; font.weight: Font.Bold
+                                }
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    visible: (row.checked && row.radio) || row.entry.checkState === Qt.PartiallyChecked
+                                    width: 8; height: row.checked ? 8 : 2; radius: row.radio ? 4 : 0
+                                    color: row.entry.enabled ? Palette.violet : Palette.darkGray
+                                }
+                            }
+                            Image {
+                                x: 9; anchors.verticalCenter: parent.verticalCenter
+                                width: 18; height: 18; sourceSize: Qt.size(18, 18)
+                                fillMode: Image.PreserveAspectFit; smooth: true
+                                source: !row.separator && !row.toggle ? row.entry.icon : ""
+                                opacity: row.entry.enabled ? 1 : 0.5
+                            }
+                            Text {
+                                id: label
+                                x: root.leading; width: Math.max(1, parent.width - x - root.trailing(row.entry))
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: !row.separator
+                                font.family: root.face; font.pixelSize: 13
+                                text: root.labelFor(row.entry); textFormat: Text.PlainText
+                                wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+                                color: !row.entry.enabled ? Palette.darkGray : pointerArea.pressed ? Palette.white : Palette.black
+                            }
+                            Text {
+                                anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                                visible: row.entry.hasChildren && !row.separator
+                                font.family: root.face; font.pixelSize: 16
+                                text: "›"
+                                color: !row.entry.enabled ? Palette.darkGray : pointerArea.pressed ? Palette.white : Palette.midViolet
+                            }
+                            MouseArea {
+                                id: pointerArea
+                                anchors.fill: parent; hoverEnabled: true
+                                enabled: row.entry.enabled && !row.separator
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (row.entry.hasChildren) root.menuStack = root.menuStack.concat([row.entry])
+                                    else {
+                                        row.entry.triggered()
+                                        trayMenu.visible = false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

@@ -290,9 +290,14 @@ struct DiskSample {
 // Do not substitute an arbitrary system NVMe/hwmon sensor.
 double readDiskTemperature(const fs::path& blockDevice) {
     std::error_code ec;
-    const auto hwmon = blockDevice / "device" / "hwmon";
-    if (!fs::is_directory(hwmon, ec)) return std::numeric_limits<double>::quiet_NaN();
-    for (const auto& entry : fs::directory_iterator(hwmon, ec)) {
+    // Some controllers expose hwmonN directly, others use hwmon/hwmonN.
+    // Resolve the sensor owner, never borrow another drive's temperature.
+    const auto device = blockDevice / "device";
+    for (const auto& entry : fs::directory_iterator("/sys/class/hwmon", ec)) {
+        const auto owner = entry.path() / "device";
+        // drivetemp can register on the SCSI class device of this disk.
+        if (!fs::equivalent(owner, device, ec) &&
+            !fs::equivalent(owner / "device", device, ec)) continue;
         const auto value = readScaled(entry.path() / "temp1_input", 1000.0);
         if (std::isfinite(value)) return value;
     }
@@ -395,6 +400,7 @@ struct InspectorSample {
 };
 
 struct GpuSample {
+    std::string id;
     std::string name;
     std::string vendor;
     double usage = std::numeric_limits<double>::quiet_NaN();
@@ -449,6 +455,7 @@ public:
         getClock_ = symbol<GetClockFn>("nvmlDeviceGetClockInfo");
         getMemory_ = symbol<GetMemoryFn>("nvmlDeviceGetMemoryInfo");
         getPower_ = symbol<GetPowerFn>("nvmlDeviceGetPowerUsage");
+        getUuid_ = symbol<GetNameFn>("nvmlDeviceGetUUID");
         getName_ = symbol<GetNameFn>("nvmlDeviceGetName");
         errorString_ = symbol<ErrorStringFn>("nvmlErrorString");
 
@@ -495,6 +502,9 @@ public:
             void* device = nullptr;
             if (getHandle_(i, &device) != 0 || !device) continue;
             GpuSample gpu;
+            char uuid[128]{};
+            if (getUuid_ && getUuid_(device, uuid, sizeof(uuid)) == 0 && uuid[0]) gpu.id = uuid;
+            else gpu.id = "nvml:" + std::to_string(i);
             gpu.name = "NVIDIA GPU " + std::to_string(i);
             char name[128]{};
             if (getName_ && getName_(device, name, sizeof(name)) == 0 && name[0]) gpu.name = name;
@@ -572,6 +582,7 @@ private:
     GetClockFn getClock_ = nullptr;
     GetMemoryFn getMemory_ = nullptr;
     GetPowerFn getPower_ = nullptr;
+    GetNameFn getUuid_ = nullptr;
     GetNameFn getName_ = nullptr;
     ErrorStringFn errorString_ = nullptr;
 };
@@ -595,6 +606,7 @@ void appendNvidiaPciFallback(std::vector<GpuSample>& samples, const std::vector<
     if (std::any_of(samples.begin(), samples.end(), [](const GpuSample& gpu) { return gpu.vendor == "nvidia"; })) return;
     for (const auto& address : pciDevices) {
         GpuSample gpu;
+        gpu.id = address;
         gpu.name = "NVIDIA · " + address;
         gpu.vendor = "nvidia";
         gpu.source = "PCI detection only · metrics unavailable";
@@ -760,6 +772,7 @@ public:
             keyboardLayout_ = readHyprlandKeyboardLayout();
             lastKeyboardCheck_ = Clock::now();
         }
+        if (group == "keyboard") add("keyboardChecked", "true");
         add("keyboardLayout", "\"" + jsonEscape(keyboardLayout_) + "\"");
         add("uefiSetupSupported", uefiSetupSupported_ ? "true" : "false");
 
@@ -1359,6 +1372,8 @@ private:
             // Do not double-count a device already represented by NVML.
             if (nvidia && nvmlHasDevices) continue;
             GpuSample gpu;
+            const auto physicalPath = fs::canonical(device, ec);
+            gpu.id = ec ? name : physicalPath.string();
             gpu.name = name;
             gpu.vendor = amd ? "amd" : intel ? "intel" : "nvidia";
             const auto pciId = readText(device / "device");
@@ -1600,7 +1615,7 @@ private:
         for (std::size_t i = 0; i < gpus.size(); ++i) {
             if (i) out << ',';
             const auto& gpu = gpus[i];
-            out << "{\"name\":\"" << jsonEscape(gpu.name) << "\",\"vendor\":\"" << jsonEscape(gpu.vendor)
+            out << "{\"id\":\"" << jsonEscape(gpu.id) << "\",\"name\":\"" << jsonEscape(gpu.name) << "\",\"vendor\":\"" << jsonEscape(gpu.vendor)
                 << "\",\"usage\":" << jsonNumber(gpu.usage) << ",\"temperatureC\":" << jsonNumber(gpu.temperatureC)
                 << ",\"frequencyMhz\":" << jsonNumber(gpu.frequencyMhz) << ",\"powerW\":" << jsonNumber(gpu.powerW)
                 << ",\"memoryUsage\":" << jsonNumber(gpu.memoryUsage) << ",\"memoryFrequencyMhz\":" << jsonNumber(gpu.memoryFrequencyMhz)

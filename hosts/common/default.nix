@@ -51,6 +51,8 @@
     ../../modules/extra/webcam
     ../../modules/extra/wine
 
+    ../../modules/extra/codex
+
     ../../modules/gaming/cpu
     ../../modules/gaming/gamemode
     ../../modules/gaming/mangohud
@@ -62,10 +64,10 @@
     ../../modules/network/dns
     ../../modules/network/firewall
     ../../modules/network/network
-    # ../../modules/network/vpn
+    ../../modules/network/vpn
     ../../modules/network/wireshark
     ../../modules/network/yggdrasil
-    ../../modules/network/zapret
+    # ../../modules/network/zapret
   ];
   system.stateVersion = "26.05";
 }

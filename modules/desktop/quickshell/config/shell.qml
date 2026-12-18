@@ -9,6 +9,11 @@ import "services"
 ShellRoot {
 	id: shell
 
+    QtObject {
+        id: sharedTray
+        property QtObject openMenu: null
+    }
+
 	TelemetryService {
 		id: telemetryService
 	}
@@ -17,6 +22,7 @@ ShellRoot {
 	}
 	WorldClockService {
 		id: sharedWorldClock
+        currentTime: sharedClockService.currentTime
 	}
 	AudioMeterService {
 		id: sharedAudioMeter
@@ -60,11 +66,12 @@ ShellRoot {
 				MainPanel {
 					anchors.fill: parent
 					audioMeter: sharedAudioMeter
-					batteryHistory: sharedBatteryHistory.history
+					batteryHistory: sharedBatteryHistory
 					clockTime: sharedClockService.currentTime
 					panelWindow: panelWindowRoot
 					screen: modelData
 					telemetry: telemetryService
+					trayState: sharedTray
 					worldClock: sharedWorldClock
 				}
 			}

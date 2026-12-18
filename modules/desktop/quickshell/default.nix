@@ -39,6 +39,7 @@ let
 in
 {
   services.upower.enable = true;
+  boot.kernelModules = [ "drivetemp" ];
 
   hm = {
     home.packages = [
@@ -57,6 +58,12 @@ in
       QS_FILESYSTEMS = "${filesystems}/bin/qs-filesystems";
       QS_SMARTCTL = "${pkgs.smartmontools}/bin/smartctl";
     };
+
+    # A running user manager can retain the previous login's store paths.
+    systemd.user.services.quickshell.Service.Environment = [
+      "QS_TELEMETRY=${telemetry}/bin/qs-telemetry"
+      "QS_WORLDCLOCK=${worldclock}/bin/qs-worldclock"
+    ];
 
     programs.quickshell = {
       enable = true;

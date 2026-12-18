@@ -10,9 +10,10 @@ Rectangle {
 
 	signal clicked
 
-	border.color: Palette.black
+	border.color: mouse.containsMouse ? Palette.violet : Palette.black
 	border.width: 1
-	color: danger ? Palette.pink : root.backgroundColor
+	color: danger ? Palette.pink : mouse.pressed ? Palette.lightViolet : root.backgroundColor
+    opacity: enabled ? 1 : 0.5
 	height: 30
 	implicitHeight: 30
 	implicitWidth: labelText.implicitWidth + 24
@@ -33,6 +34,8 @@ Rectangle {
 		width: Math.max(0, parent.width - 16)
 	}
 	MouseArea {
+        id: mouse
+        hoverEnabled: true
 		anchors.fill: parent
 		cursorShape: Qt.PointingHandCursor
 

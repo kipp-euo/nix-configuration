@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, lib, ... }:
 {
   hardware.graphics = {
     enable = true;

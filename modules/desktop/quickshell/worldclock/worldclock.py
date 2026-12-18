@@ -165,6 +165,7 @@ def main():
         reference = "UTC"
     error = ""
     pending = b""
+    previous = None
     while True:
         now = dt.datetime.now(UTC)
         local = now.astimezone()
@@ -177,7 +178,6 @@ def main():
                 continue
             current = now.astimezone(tz)
             off = int(current.utcoffset().total_seconds())
-            days = (current.date() - local.date()).days
             label = key.replace("_", " ")
             country = countries.get(key, "")
             rows.append(
@@ -190,10 +190,6 @@ def main():
                     "offset": offset_text(off),
                     "offsetSeconds": off,
                     "deltaSeconds": off - localoffset,
-                    "dayShift": days,
-                    "date": current.strftime("%a %Y-%m-%d"),
-                    "time24": current.strftime("%H:%M:%S"),
-                    "time12": current.strftime("%I:%M:%S %p"),
                 }
             )
         payload = {
@@ -205,8 +201,16 @@ def main():
             "localOffset": offset_text(localoffset),
             "error": error,
         }
-        print(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), flush=True)
-        ready, _, _ = select.select([sys.stdin], [], [], 1.0)
+        # Local time ticks in QML. Recheck DST at minute boundaries, and
+        # send the catalogue only on startup or when zone metadata changes.
+        if previous is None or previous["zones"] != rows:
+            response = payload
+        else:
+            response = {k: v for k, v in payload.items() if previous[k] != v}
+        if response:
+            print(json.dumps(response, ensure_ascii=False, separators=(",", ":")), flush=True)
+        previous = payload
+        ready, _, _ = select.select([sys.stdin], [], [], 60 - dt.datetime.now(UTC).second)
         if not ready:
             continue
         chunk = os.read(sys.stdin.fileno(), 65536)

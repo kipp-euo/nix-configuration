@@ -1,4 +1,5 @@
 import QtQuick
+import "History.js" as History
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
@@ -21,8 +22,14 @@ QtObject {
 		inspectors: ({})
 	})
 
-	property var history: ({ cpu: [], memory: [], gpu: [], disk: [], network: [] })
-	property int historyCapacity: 3600
+	readonly property var buffers: ({
+        cpu: History.create(), memory: History.create(), gpu: History.create(),
+        disk: History.create(), network: History.create()
+    })
+    property int historyRevision: 0
+    property bool awaitingKeyboard: false
+    signal collectorStarted()
+	readonly property int historyCapacity: 3600
 	property string status: "starting"
     property var refreshLastMs: ({})
     property string keyboardError: ""
@@ -31,18 +38,15 @@ QtObject {
 	signal snapshotUpdated(var data)
 	signal collectorError(string message)
 
-	function appendHistory(seriesName, sample) {
-		const updatedSeries = history[seriesName].slice(0)
-		updatedSeries.push(sample)
-		if (updatedSeries.length > historyCapacity) {
-			updatedSeries.splice(0, updatedSeries.length - historyCapacity)
-		}
+    function appendHistory(seriesName, sample) {
+        History.append(buffers[seriesName], sample, historyCapacity)
+    }
 
-		const updatedHistory = ({})
-		for (const key in history) updatedHistory[key] = history[key]
-		updatedHistory[seriesName] = updatedSeries
-		history = updatedHistory
-	}
+    function series(name) {
+        // One notification per complete patch, including after wraparound.
+        void historyRevision
+        return History.read(buffers[name])
+    }
 
 	function ingestLine(line) {
 		const trimmed = String(line).trim()
@@ -50,12 +54,20 @@ QtObject {
 
 		try {
 			const patch = JSON.parse(trimmed)
-			const merged = ({})
+			if (patch.keyboardChecked && awaitingKeyboard) {
+                awaitingKeyboard = false
+                if (!keyboardError && patch.keyboardLayout === keyboardBeforeSwitch)
+                    keyboardError = "Layout did not change. Check configured layouts and the active keyboard in Hyprland."
+            }
+            const merged = ({})
 			for (const key in snapshot) merged[key] = snapshot[key]
 			for (const key in patch) merged[key] = patch[key]
 			snapshot = merged
             if (patch.keyboardLayout && patch.keyboardLayout !== keyboardBeforeSwitch && keyboardError.startsWith("Layout did not change.")) keyboardError = ""
-			status = "ready"
+            if (patch.cpu && patch.memory) {
+                status = "ready"
+                watchdog.restart()
+            }
 
 			const time = patch.timestampMs || Date.now()
 			if (patch.cpu) appendHistory("cpu", { time: time, value: patch.cpu.usage, frequency: patch.cpu.frequencyMhz, temperature: patch.cpu.temperatureC, cores: patch.cpu.cores || [] })
@@ -69,7 +81,8 @@ QtObject {
 			if (patch.disks) appendHistory("disk", { time: time, read: totalDiskRead(), write: totalDiskWrite() })
 			if (patch.networks) appendHistory("network", { time: time, rx: totalNetworkRx(), tx: totalNetworkTx(), interfaces: patch.networks })
 
-			snapshotUpdated(snapshot)
+			if (patch.cpu || patch.memory || patch.gpus || patch.disks || patch.networks) historyRevision++
+            snapshotUpdated(snapshot)
 		} catch (error) {
 			status = "parse-error"
 			collectorError("Invalid telemetry JSON: " + error)
@@ -127,7 +140,7 @@ QtObject {
     function totalNetworkTx() { return completeTotal(snapshot.networks, "txBytesPerSecond") }
 
     function switchKeyboardLayout() {
-        if (collectorProcess.running) { keyboardError = ""; keyboardBeforeSwitch = snapshot.keyboardLayout; collectorProcess.write("switch keyboard\n"); keyboardVerify.restart() }
+        if (collectorProcess.running) { awaitingKeyboard = false; keyboardError = ""; keyboardBeforeSwitch = snapshot.keyboardLayout; collectorProcess.write("switch keyboard\n"); keyboardVerify.restart() }
         else keyboardError = "Telemetry collector is not running; layout switch was not sent."
     }
     function refreshKeyboard() {
@@ -136,9 +149,9 @@ QtObject {
     property Timer keyboardVerify: Timer {
         interval: 1500
         onTriggered: {
+            if (!collectorProcess.running || root.keyboardError || root.snapshot.keyboardLayout !== root.keyboardBeforeSwitch) return
+            root.awaitingKeyboard = true
             root.refreshKeyboard()
-            if (!root.keyboardError && root.snapshot.keyboardLayout === root.keyboardBeforeSwitch)
-                root.keyboardError = "Layout did not change. Check configured layouts and the active keyboard in Hyprland."
         }
     }
     // Hyprland emits one event per keyboard; coalesce them and query the
@@ -173,14 +186,29 @@ QtObject {
 			}
 		}
 
-		onStarted: root.status = "ready"
+		onStarted: {
+            root.status = "starting"
+            watchdog.restart()
+            root.collectorStarted()
+        }
 		onExited: (exitCode, exitStatus) => {
-			root.status = "restarting"
+			watchdog.stop()
+            keyboardVerify.stop()
+            root.awaitingKeyboard = false
+            root.status = "restarting"
 			restartTimer.start()
 		}
 	}
 
-	property Timer restartTimer: Timer {
+    property Timer watchdog: Timer {
+        interval: 5000
+        onTriggered: {
+            root.status = "stale"
+            if (collectorProcess.running) collectorProcess.running = false
+        }
+    }
+
+    property Timer restartTimer: Timer {
 		interval: 2000
 		repeat: false
 		onTriggered: collectorProcess.running = true

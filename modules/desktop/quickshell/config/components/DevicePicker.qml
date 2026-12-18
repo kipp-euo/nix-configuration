@@ -16,13 +16,43 @@ FocusScope {
     Component.onCompleted: syncModel()
     property int currentIndex: -1
     property Item overlayHost: null
+    property Flickable viewport: null
+    Connections {
+        target: root.expanded ? root.viewport : null
+        function onContentYChanged() { root.placeMenu() }
+        function onContentXChanged() { root.placeMenu() }
+        function onHeightChanged() { root.placeMenu() }
+        function onWidthChanged() { root.placeMenu() }
+    }
     readonly property int count: model ? model.length : 0
     property bool expanded: false
     readonly property alias overlayPopup: overlay
     signal activated(int index)
-    width: parent ? Math.min(parent.width, 380) : 300
+    width: parent ? parent.width : 300
     implicitHeight: 30
     height: implicitHeight
+    // mapToItem does not track layout or scrolling of ancestor items.
+    // Measure after the loader has positioned the picker, on each opening.
+    property point anchorPoint: Qt.point(0, 0)
+    function placeMenu() {
+        if (!expanded || !overlayHost) return
+        if (viewport) {
+            const pos = root.mapToItem(viewport, 0, 0)
+            if (pos.y + height <= 0 || pos.y >= viewport.height ||
+                pos.x + width <= 0 || pos.x >= viewport.width) {
+                expanded = false
+                return
+            }
+        }
+        anchorPoint = root.mapToItem(overlayHost, 0, 0)
+    }
+    onExpandedChanged: {
+        if (!expanded) return
+        placeMenu()
+        Qt.callLater(placeMenu)
+        choiceList.currentIndex = currentIndex
+        if (currentIndex >= 0) choiceList.positionViewAtIndex(currentIndex, ListView.Contain)
+    }
     onVisibleChanged: if (!visible) expanded = false
     Keys.onEscapePressed: expanded = false
     Keys.onPressed: event => {
@@ -56,8 +86,12 @@ FocusScope {
             id: choices
             width: Math.min(root.width, overlay.width)
             height: Math.min(210, Math.max(32, root.count * 30 + 2), Math.max(32, overlay.height - 8))
-            x: { const point = root.mapToItem(overlay, 0, 0); return Math.max(0, Math.min(overlay.width - width, point.x)) }
-            y: { const point = root.mapToItem(overlay, 0, 0); return point.y + root.height + height <= overlay.height ? point.y + root.height : Math.max(0, point.y - height) }
+            x: Math.max(0, Math.min(overlay.width - width, root.anchorPoint.x))
+            y: {
+                const below = root.anchorPoint.y + root.height
+                if (below + height <= overlay.height) return below
+                return Math.max(0, Math.min(overlay.height - height, root.anchorPoint.y - height))
+            }
             color: Palette.white; border.width: 1; border.color: Palette.black
             ListView {
                 id: choiceList

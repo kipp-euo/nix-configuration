@@ -5,6 +5,15 @@ Canvas {
 	id: root
 
 	property var points: []
+    property var controller: null
+    Connections {
+        target: root.controller
+        function onRangeRequested(seconds) {
+            root.windowSeconds = seconds
+            root.yScale = 1
+            root.goLive()
+        }
+    }
 	property var series: []
 	property string valueKey: "value"
 	property color lineColor: Palette.violet
@@ -142,7 +151,10 @@ Canvas {
     onYScaleChanged: requestPaint()
 	onWidthChanged: requestPaint()
 	onHeightChanged: requestPaint()
-	onWindowSecondsChanged: requestPaint()
+	onWindowSecondsChanged: {
+        if (controller && controller.rangeSeconds !== windowSeconds) controller.rangeSeconds = 0
+        requestPaint()
+    }
 	onFrozenEndMsChanged: requestPaint()
 	onLiveChanged: requestPaint()
 
@@ -190,7 +202,7 @@ Canvas {
             else { const middle = (low + high) / 2; low = middle - scaled / 2; high = middle + scaled / 2 }
         }
         ctx.strokeStyle = String(Palette.gray)
-        ctx.fillStyle = String(Palette.darkGray)
+        ctx.fillStyle = String(Palette.indigo)
         ctx.font = "9px 'JetBrainsMono Nerd Font'"
         ctx.textAlign = "right"
         ctx.lineWidth = 1
@@ -231,7 +243,7 @@ Canvas {
 		}
 
 		if (cursorX >= 0 && hoveredSample) {
-			ctx.strokeStyle = String(Palette.darkGray)
+			ctx.strokeStyle = String(Palette.indigo)
 			ctx.lineWidth = 1
 			ctx.setLineDash([3, 3])
 			ctx.beginPath()
@@ -283,7 +295,7 @@ Canvas {
 		text: (root.hoveredSample ? root.formatTime(root.hoveredSample.time) : root.formatDuration(root.windowSeconds)) + (root.unit ? " · " + root.unit : "")
 		font.family: "JetBrainsMono Nerd Font"
 		font.pixelSize: 9
-		color: Palette.darkGray
+		color: Palette.indigo
 	}
 
     Text {
@@ -291,11 +303,11 @@ Canvas {
         visible: !root.hasVisibleData()
         text: "NO DATA"
         font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 10
-        color: Palette.darkGray
+        color: Palette.indigo
     }
     Row {
         objectName: "graphLegend"
-        anchors.left: parent.left; anchors.leftMargin: 130
+        anchors.left: parent.left; anchors.leftMargin: root.width < 400 ? 90 : 130
         anchors.top: parent.top; anchors.right: parent.right; anchors.rightMargin: 55
         spacing: 10; clip: true
         Repeater {
@@ -304,7 +316,7 @@ Canvas {
                 required property var modelData
                 spacing: 3
                 Rectangle { width: 8; height: 3; anchors.verticalCenter: parent.verticalCenter; color: modelData.color || root.lineColor }
-                Text { text: modelData.label || modelData.key; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9; color: Palette.darkGray }
+                Text { text: modelData.label || modelData.key; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 9; color: Palette.indigo }
             }
         }
     }
@@ -343,7 +355,7 @@ Canvas {
 		font.pixelSize: 9
 		color: Palette.black
 		elide: Text.ElideRight
-		width: parent.width - 60
+		width: parent.width
 	}
 
 }
